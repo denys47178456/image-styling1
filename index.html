@@ -1,0 +1,713 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Image Stylist (Regeneration)</title>
+    <!-- Load Tailwind CSS --><script src="https://cdn.tailwindcss.com"></script>
+    <!-- Tailwind config and Inter font --><script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                }
+            }
+        }
+    </script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap');
+        
+        /* Custom file input style */
+        .custom-file-input::-webkit-file-upload-button {
+            visibility: hidden;
+        }
+        .custom-file-input::before {
+            content: 'Choose image';
+            display: inline-block;
+            background: #4F46E5;
+            color: white;
+            border: 1px solid #4F46E5;
+            border-radius: 0.5rem;
+            padding: 0.5rem 1rem;
+            outline: none;
+            white-space: nowrap;
+            cursor: pointer;
+            font-weight: 600;
+            text-align: center;
+            line-height: 1.5rem;
+        }
+        .custom-file-input:hover::before {
+            background: #4338CA;
+        }
+        .custom-file-input:active::before {
+            background: #3730A3;
+        }
+        .custom-file-input {
+            cursor: pointer;
+            @apply text-gray-500 bg-white border border-gray-300 rounded-lg shadow-sm p-3;
+        }
+
+        /* Canvas styles */
+        #drawingCanvas {
+            border: 1px solid #d1d5db; /* gray-300 */
+            background-color: white;
+            cursor: crosshair;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col font-sans bg-gray-50">
+
+    <!-- Classic, Full-Width Header -->
+    <header class="w-full bg-white shadow-md border-b border-gray-200 sticky top-0 z-10">
+        <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex justify-between items-center">
+            <h1 class="text-2xl font-extrabold text-gray-800">AI Image Stylist</h1>
+            <p class="text-sm font-medium text-red-600">
+                (NOTE: Image Regeneration)
+            </p>
+        </div>
+    </header>
+
+    <div class="w-full max-w-5xl mx-auto p-4 sm:p-8 flex-grow">
+        
+        <main class="bg-white p-6 sm:p-10 rounded-xl shadow-2xl">
+            
+            <section class="text-center space-y-2 mb-8 pb-4 border-b">
+                <h2 class="text-xl font-bold text-gray-700">Style Transfer Application</h2>
+                <p class="text-sm text-red-600 font-semibold">
+                    Image Regeneration, not direct Style Transfer, due to API limitations.
+                </p>
+                <p class="mt-2 text-md text-gray-500">
+                    Upload a photo or draw something, then describe the desired style.
+                    The AI will attempt to regenerate a new image matching your sketch and style.
+                </p>
+            </section>
+
+            <section class="space-y-6">
+                
+                <!-- 1. Upload / Drawing Section -->
+                <div class="p-5 bg-indigo-50 rounded-xl border border-indigo-200 shadow-inner space-y-4">
+                    <label class="block text-lg font-semibold text-indigo-700 mb-2">
+                        Step 1: Upload an Image or Draw
+                    </label>
+
+                    <div class="flex flex-col sm:flex-row gap-4 mb-4">
+                        <button id="showUploadBtn" class="flex-1 bg-indigo-500 hover:bg-indigo-600 text-white font-semibold py-2 px-4 rounded-lg transition" onclick="showInputMethod('upload')">
+                            Upload
+                        </button>
+                        <button id="showDrawBtn" class="flex-1 bg-gray-300 hover:bg-gray-400 text-gray-800 font-semibold py-2 px-4 rounded-lg transition" onclick="showInputMethod('draw')">
+                            Draw
+                        </button>
+                    </div>
+
+                    <!-- Upload Sub-Section -->
+                    <div id="uploadSection" class="space-y-3">
+                        <input type="file" id="imageInput" accept="image/*" class="custom-file-input w-full" />
+                        <p id="fileNameDisplay" class="text-sm text-gray-600 truncate"></p>
+                        <img id="previewImage" class="mt-2 w-full max-h-64 object-contain rounded-lg shadow-md border border-gray-200 hidden" alt="Preview of uploaded image">
+                    </div>
+
+                    <!-- Drawing Sub-Section -->
+                    <div id="drawSection" class="space-y-3 hidden">
+                        <canvas id="drawingCanvas" width="400" height="250" class="w-full rounded-lg shadow-md"></canvas>
+                        <div class="flex gap-2 items-center">
+                            <label for="brushColor" class="text-gray-700 text-sm font-medium">Color:</label>
+                            <input type="color" id="brushColor" value="#000000" class="w-12 h-8 rounded-md border border-gray-300">
+                            <input type="range" id="brushSize" min="1" max="20" value="5" class="flex-grow accent-indigo-600">
+                            <span class="text-gray-700 text-sm leading-8 ml-2">Size: <span id="brushSizeValue">5</span>px</span>
+                        </div>
+                        <div class="flex gap-2 mt-2">
+                            <button id="clearCanvasBtn" class="flex-1 bg-red-500 hover:bg-red-600 text-white font-semibold py-2 px-4 rounded-lg transition">
+                                Clear Canvas
+                            </button>
+                            <button id="useCanvasBtn" class="flex-1 bg-emerald-500 hover:bg-emerald-600 text-white font-semibold py-2 px-4 rounded-lg transition" onclick="useCanvasAsImage()">
+                                Use Drawing
+                            </button>
+                        </div>
+                        <p id="drawingStatus" class="mt-2 text-sm text-gray-600 hidden">Drawing is ready for regeneration.</p>
+                    </div>
+                </div>
+
+                <!-- 2. Style Prompt Section -->
+                <div class="p-5 bg-green-50 rounded-xl border border-green-200 shadow-inner">
+                    <label for="stylePrompt" class="block text-lg font-semibold text-green-700 mb-2">
+                        Step 2: Describe the Desired Style
+                    </label>
+                    <textarea id="stylePrompt" rows="3" placeholder="E.g., 'in the style of Van Gogh', 'cyberpunk illustration', 'black and white pencil sketch'" 
+                        class="w-full p-3 border border-gray-300 rounded-lg focus:ring-green-500 focus:border-green-500 transition duration-150 ease-in-out resize-none shadow-sm"></textarea>
+                    
+                    <!-- Variation Count -->
+                    <div class="mt-4">
+                        <label for="variationCount" class="block text-sm font-medium text-green-700 mb-1">
+                            Number of Variations (1-4)
+                        </label>
+                        <input type="number" id="variationCount" value="1" min="1" max="4" 
+                               class="w-full p-3 border border-gray-300 rounded-lg focus:ring-green-500 focus:border-green-500 transition duration-150 ease-in-out shadow-sm text-center">
+                    </div>
+                </div>
+
+                <!-- 3. Generation Button -->
+                <button id="generateButton" onclick="generateStyledImage()" 
+                    class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 px-4 rounded-xl shadow-lg transition duration-300 ease-in-out transform hover:scale-[1.02] focus:outline-none focus:ring-4 focus:ring-indigo-500 focus:ring-opacity-50 disabled:bg-indigo-400 disabled:cursor-not-allowed flex items-center justify-center"
+                    disabled>
+                    <svg id="spinner" class="animate-spin -ml-1 mr-3 h-5 w-5 text-white hidden" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                    </svg>
+                    <span>Regenerate Styled Image</span>
+                </button>
+
+                <!-- Status Message --><div id="statusMessage" class="p-3 text-center rounded-lg font-medium hidden"></div>
+
+            </section>
+            
+            <!-- Results Section --><section class="space-y-4 mt-8">
+                <h2 class="text-2xl font-bold text-gray-700 border-b pb-2">Results</h2>
+                <div id="resultsGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-4 min-h-[250px] items-start justify-center">
+                    <p id="initialPrompt" class="text-gray-400 p-4 text-center sm:col-span-2">
+                        Your stylized images will appear here.
+                    </p>
+                </div>
+            </section>
+
+        </main>
+    </div>
+
+    <!-- Classic, Full-Width Footer -->
+    <footer class="w-full bg-gray-800 text-gray-300 py-6 mt-12">
+        <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 text-center text-sm">
+            <p class="text-base font-semibold mb-1">AI Technologies Used:</p>
+            <p>Gemini Flash (image description) + Imagen 3.0 (image generation from text).</p>
+            <p class="mt-2 text-xs text-gray-500">
+                &copy; 2024 AI Stylist App. All rights reserved.
+            </p>
+        </div>
+    </footer>
+
+    <script>
+        // API Global Variables
+        const apiKey = ""; // Leave empty for environment to provide the key
+        
+        // API for image description (multimodal)
+        const geminiVisionApiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-pro-vision:generateContent?key=${apiKey}`;
+        
+        // API for text-to-image generation
+        const imagenApiUrl = `https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict?key=${apiKey}`;
+
+
+        // DOM Elements
+        const imageInput = document.getElementById('imageInput');
+        const stylePrompt = document.getElementById('stylePrompt');
+        const generateButton = document.getElementById('generateButton');
+        const previewImage = document.getElementById('previewImage');
+        const statusMessage = document.getElementById('statusMessage');
+        const initialPrompt = document.getElementById('initialPrompt');
+        const fileNameDisplay = document.getElementById('fileNameDisplay');
+        const spinner = document.getElementById('spinner');
+        const variationCountInput = document.getElementById('variationCount'); 
+        const resultsGrid = document.getElementById('resultsGrid'); 
+
+        // Drawing Elements
+        const drawingCanvas = document.getElementById('drawingCanvas');
+        const ctx = drawingCanvas.getContext('2d');
+        const brushColorInput = document.getElementById('brushColor');
+        const brushSizeInput = document.getElementById('brushSize');
+        const brushSizeValueSpan = document.getElementById('brushSizeValue');
+        const clearCanvasBtn = document.getElementById('clearCanvasBtn');
+        const useCanvasBtn = document.getElementById('useCanvasBtn');
+        const drawingStatus = document.getElementById('drawingStatus');
+
+        // Input Toggle Elements
+        const uploadSection = document.getElementById('uploadSection');
+        const drawSection = document.getElementById('drawSection');
+        const showUploadBtn = document.getElementById('showUploadBtn');
+        const showDrawBtn = document.getElementById('showDrawBtn');
+
+        let imageBase64 = null;
+        let imageMimeType = null;
+        let currentInputMethod = 'upload'; // 'upload' or 'draw'
+
+        // Drawing Variables
+        let isDrawing = false;
+        let lastX = 0;
+        let lastY = 0;
+
+        /**
+         * Converts a Blob/File to a Base64 string.
+         * @param {File | Blob} file - The image file or Blob.
+         * @returns {Promise<{data: string, mimeType: string}>} - Base64 string and MIME type.
+         */
+        function fileToBase64(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onloadend = () => {
+                    const base64String = reader.result.split(',')[1];
+                    resolve({
+                        data: base64String,
+                        mimeType: file.type
+                    });
+                };
+                reader.onerror = reject;
+                reader.readAsDataURL(file);
+            });
+        }
+
+        // --- Functions for Image Input Control ---
+        function showInputMethod(method) {
+            currentInputMethod = method;
+            if (method === 'upload') {
+                uploadSection.classList.remove('hidden');
+                drawSection.classList.add('hidden');
+                showUploadBtn.classList.add('bg-indigo-500', 'hover:bg-indigo-600', 'text-white');
+                showUploadBtn.classList.remove('bg-gray-300', 'hover:bg-gray-400', 'text-gray-800');
+                showDrawBtn.classList.remove('bg-indigo-500', 'hover:bg-indigo-600', 'text-white');
+                showDrawBtn.classList.add('bg-gray-300', 'hover:bg-gray-400', 'text-gray-800');
+
+                if (drawingStatus.classList.contains('text-green-700')) {
+                    imageBase64 = null;
+                    imageMimeType = null;
+                    drawingStatus.classList.add('hidden');
+                }
+                previewImage.classList.add('hidden');
+                fileNameDisplay.textContent = '';
+                checkInputs();
+
+            } else { // method === 'draw'
+                drawSection.classList.remove('hidden');
+                uploadSection.classList.add('hidden');
+                showDrawBtn.classList.add('bg-indigo-500', 'hover:bg-indigo-600', 'text-white');
+                showDrawBtn.classList.remove('bg-gray-300', 'hover:bg-gray-400', 'text-gray-800');
+                showUploadBtn.classList.remove('bg-indigo-500', 'hover:bg-indigo-600', 'text-white');
+                showUploadBtn.classList.add('bg-gray-300', 'hover:bg-gray-400', 'text-gray-800');
+                
+                if (previewImage.src && !previewImage.classList.contains('hidden')) {
+                     imageBase64 = null;
+                     imageMimeType = null;
+                     previewImage.classList.add('hidden');
+                     fileNameDisplay.textContent = '';
+                }
+                checkInputs();
+            }
+        }
+
+        /**
+         * Handles the user uploading an image.
+         */
+        imageInput.addEventListener('change', async (event) => {
+            const file = event.target.files[0];
+            if (!file) {
+                imageBase64 = null;
+                imageMimeType = null;
+                previewImage.classList.add('hidden');
+                fileNameDisplay.textContent = '';
+                checkInputs();
+                return;
+            }
+
+            // Update preview
+            previewImage.src = URL.createObjectURL(file);
+            previewImage.classList.remove('hidden');
+            fileNameDisplay.textContent = `Uploaded: ${file.name}`;
+            drawingStatus.classList.add('hidden');
+
+            // Convert to Base64
+            try {
+                const { data, mimeType } = await fileToBase64(file);
+                imageBase64 = data;
+                imageMimeType = mimeType;
+                
+                checkInputs();
+            } catch (error) {
+                console.error("Error converting file:", error);
+                showStatus('File upload error. Try another file.', 'error');
+                imageBase64 = null;
+                imageMimeType = null;
+                checkInputs();
+            }
+        });
+
+        // --- Functions for Canvas Drawing ---
+        function setupCanvas() {
+            // Fill canvas with white color
+            ctx.fillStyle = 'white';
+            ctx.fillRect(0, 0, drawingCanvas.width, drawingCanvas.height);
+            
+            ctx.lineJoin = 'round';
+            ctx.lineCap = 'round';
+
+            ctx.strokeStyle = brushColorInput.value;
+            ctx.lineWidth = brushSizeInput.value;
+
+            brushColorInput.addEventListener('input', () => {
+                ctx.strokeStyle = brushColorInput.value;
+            });
+            brushSizeInput.addEventListener('input', () => {
+                ctx.lineWidth = brushSizeInput.value;
+                brushSizeValueSpan.textContent = brushSizeInput.value;
+            });
+            
+            /**
+             * Calculates cursor coordinates relative to the canvas's internal resolution,
+             * accounting for CSS scaling (zoom/resize stability).
+             */
+            const getCoords = (e) => {
+                const rect = drawingCanvas.getBoundingClientRect();
+                let clientX, clientY;
+
+                // Determine coordinates for mouse or touch
+                if (e.touches) {
+                    clientX = e.touches[0].clientX;
+                    clientY = e.touches[0].clientY;
+                } else {
+                    clientX = e.clientX;
+                    clientY = e.clientY;
+                }
+
+                // 1. Coordinate relative to the top-left corner of the displayed element
+                const x = clientX - rect.left;
+                const y = clientY - rect.top;
+
+                // 2. Scaling factor: internal size / displayed size
+                const scaleX = drawingCanvas.width / rect.width;
+                const scaleY = drawingCanvas.height / rect.height;
+
+                // 3. Scale the coordinate
+                const finalX = x * scaleX;
+                const finalY = y * scaleY;
+
+                return [finalX, finalY];
+            };
+
+            const startDrawing = (e) => {
+                isDrawing = true;
+                [lastX, lastY] = getCoords(e);
+            };
+
+            const stopDrawing = () => {
+                isDrawing = false;
+            };
+
+            const drawMove = (e) => {
+                if (!isDrawing) return;
+                const [currentX, currentY] = getCoords(e);
+                ctx.beginPath();
+                ctx.moveTo(lastX, lastY);
+                ctx.lineTo(currentX, currentY);
+                ctx.stroke();
+                [lastX, lastY] = [currentX, currentY];
+                drawingStatus.classList.add('hidden');
+                checkInputs();
+            };
+
+            // Mouse event handling
+            drawingCanvas.addEventListener('mousedown', startDrawing);
+            drawingCanvas.addEventListener('mousemove', drawMove);
+            drawingCanvas.addEventListener('mouseup', stopDrawing);
+            drawingCanvas.addEventListener('mouseout', stopDrawing);
+
+            // Touch event handling
+            drawingCanvas.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                startDrawing(e);
+            });
+            drawingCanvas.addEventListener('touchmove', (e) => {
+                e.preventDefault();
+                drawMove(e);
+            });
+            drawingCanvas.addEventListener('touchend', stopDrawing);
+
+
+            clearCanvasBtn.addEventListener('click', () => {
+                ctx.fillStyle = 'white';
+                ctx.fillRect(0, 0, drawingCanvas.width, drawingCanvas.height);
+                drawingStatus.classList.add('hidden');
+                if (currentInputMethod === 'draw') {
+                    imageBase64 = null;
+                    imageMimeType = null;
+                }
+                checkInputs();
+            });
+        }
+
+        async function useCanvasAsImage() {
+            const dataUrl = drawingCanvas.toDataURL('image/png');
+            const blob = await (await fetch(dataUrl)).blob();
+
+            try {
+                const { data, mimeType } = await fileToBase64(blob);
+                imageBase64 = data;
+                imageMimeType = mimeType;
+                drawingStatus.textContent = 'Drawing is ready for regeneration.';
+                drawingStatus.classList.remove('hidden', 'text-red-700');
+                drawingStatus.classList.add('text-green-700');
+                previewImage.classList.add('hidden');
+                fileNameDisplay.textContent = '';
+
+                checkInputs();
+            } catch (error) {
+                console.error("Error converting canvas:", error);
+                showStatus('Error using canvas drawing.', 'error');
+                imageBase64 = null;
+                imageMimeType = null;
+                checkInputs();
+            }
+        }
+
+        // --- General Functions ---
+        stylePrompt.addEventListener('input', checkInputs);
+        variationCountInput.addEventListener('input', checkInputs);
+
+        /**
+         * Checks if the generate button should be enabled.
+         */
+        function checkInputs() {
+            const promptValue = stylePrompt.value.trim();
+            const countValue = parseInt(variationCountInput.value, 10);
+            const isValidCount = countValue >= 1 && countValue <= 4;
+
+            // Button is enabled if an image/drawing exists AND there's a prompt AND the count is valid
+            generateButton.disabled = !(imageBase64 && promptValue.length > 0 && isValidCount);
+        }
+
+        /**
+         * Displays status message.
+         * @param {string} message - Message text.
+         * @param {'info' | 'error' | 'success' | 'hidden'} type - Message type.
+         */
+        function showStatus(message, type) {
+            statusMessage.textContent = message;
+            statusMessage.classList.remove('hidden', 'bg-red-100', 'text-red-700', 'bg-green-100', 'text-green-700', 'bg-blue-100', 'text-blue-700');
+            
+            if (type === 'error') {
+                statusMessage.classList.add('bg-red-100', 'text-red-700');
+            } else if (type === 'success') {
+                statusMessage.classList.add('bg-green-100', 'text-green-700');
+            } else if (type === 'info') {
+                 statusMessage.classList.add('bg-blue-100', 'text-blue-700');
+            } else {
+                statusMessage.classList.add('hidden');
+            }
+        }
+
+        /**
+         * Main function to regenerate the styled image.
+         */
+        async function generateStyledImage() {
+            const prompt = stylePrompt.value.trim();
+            const candidateCount = parseInt(variationCountInput.value, 10) || 1; 
+
+            if (!imageBase64 || !prompt) {
+                showStatus('Please upload an image/use a drawing and enter a style description.', 'error');
+                return;
+            }
+
+            // UI State: Disable button and show spinner
+            generateButton.disabled = true;
+            spinner.classList.remove('hidden');
+            resultsGrid.innerHTML = '';
+            initialPrompt.classList.add('hidden');
+            showStatus('Analyzing image and preparing for regeneration...', 'info');
+
+            let attempts = 0;
+            const maxAttempts = 3;
+            let success = false;
+            let descriptionPrompt = "";
+
+            // --- Step 1: Describe the image using Gemini Pro Vision ---
+            for (attempts = 0; attempts < maxAttempts && !success; attempts++) {
+                try {
+                    const geminiPayload = {
+                        contents: [{
+                            role: "user",
+                            parts: [
+                                { text: "Describe this image in detail so it can be reproduced by another image generation model. Note the objects, colors, composition, and general mood." },
+                                {
+                                    inlineData: {
+                                        mimeType: imageMimeType,
+                                        data: imageBase64
+                                    }
+                                }
+                            ]
+                        }],
+                    };
+
+                    const geminiResponse = await fetch(geminiVisionApiUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(geminiPayload)
+                    });
+
+                    if (!geminiResponse.ok) {
+                        const errorText = await geminiResponse.text();
+                        console.error(`Gemini Vision API Error: Status ${geminiResponse.status}. Details: ${errorText}`);
+                        throw new Error(`Gemini Vision API Error: ${geminiResponse.status}.`);
+                    }
+
+                    const geminiResult = await geminiResponse.json();
+                    descriptionPrompt = geminiResult.candidates?.[0]?.content?.parts?.[0]?.text;
+
+                    if (descriptionPrompt) {
+                        success = true;
+                        showStatus('Image successfully described by AI. Proceeding to generation...', 'info');
+                    } else {
+                        console.warn("Gemini Vision returned no description. Result:", geminiResult);
+                        throw new Error("AI failed to describe the image.");
+                    }
+                } catch (error) {
+                    console.error(`Attempt ${attempts + 1} to describe image failed:`, error);
+                    if (attempts < maxAttempts - 1) {
+                        await new Promise(resolve => setTimeout(resolve, 2000));
+                    } else {
+                        showStatus(`Error: ${error.message || 'Failed to describe image.'}`, 'error');
+                        spinner.classList.add('hidden');
+                        generateButton.disabled = false;
+                        checkInputs();
+                        return;
+                    }
+                }
+            }
+
+            if (!success) {
+                showStatus('Failed to get an image description after multiple attempts.', 'error');
+                spinner.classList.add('hidden');
+                generateButton.disabled = false;
+                checkInputs();
+                return;
+            }
+
+            // --- Step 2: Generate new image using Imagen 3.0 ---
+            const finalPrompt = `${descriptionPrompt}, ${prompt}`; // Combine image description with style prompt
+
+            let imagesGenerated = 0;
+            success = false;
+            for (attempts = 0; attempts < maxAttempts && !success; attempts++) {
+                try {
+                    const imagenPayload = { 
+                        instances: [{ prompt: finalPrompt }], 
+                        parameters: { 
+                            "sampleCount": candidateCount,
+                            "outputMimeType": "image/png"
+                        } 
+                    };
+                    
+                    const imagenResponse = await fetch(imagenApiUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(imagenPayload)
+                    });
+
+                    if (!imagenResponse.ok) {
+                        const errorText = await imagenResponse.text();
+                        console.error(`Imagen API Error: Status ${imagenResponse.status}. Details: ${errorText}`);
+                        throw new Error(`Imagen API Error: ${imagenResponse.status}.`);
+                    }
+
+                    const imagenResult = await imagenResponse.json();
+                    const predictions = imagenResult.predictions;
+                    
+                    if (!predictions || predictions.length === 0) {
+                        console.error("Imagen API Error: No image predictions in result.", imagenResult);
+                        throw new Error("AI returned no generated images.");
+                    }
+
+                    imagesGenerated = 0;
+                    predictions.forEach((prediction, index) => {
+                        const base64Data = prediction.bytesBase64Encoded;
+                        if (base64Data) {
+                            imagesGenerated++;
+                            const imageUrl = `data:image/png;base64,${base64Data}`;
+                            appendImageToResults(imageUrl, index + 1);
+                        } else {
+                            console.warn(`Variation ${index + 1} from Imagen is missing image data.`);
+                        }
+                    });
+
+                    if (imagesGenerated > 0) {
+                        success = true;
+                        showStatus(`Successfully regenerated ${imagesGenerated} variations!`, 'success');
+                    } else {
+                         console.error("Imagen returned no images. Full result object:", imagenResult);
+                         throw new Error("AI returned no generated image.");
+                    }
+
+                } catch (error) {
+                    console.error(`Attempt ${attempts + 1} to generate image failed:`, error);
+                    if (attempts < maxAttempts - 1) {
+                        await new Promise(resolve => setTimeout(resolve, 3000));
+                    } else {
+                        showStatus(`Error: ${error.message || 'Failed to generate image after multiple attempts.'}`, 'error');
+                    }
+                }
+            }
+            
+            // UI State: Restore
+            spinner.classList.add('hidden');
+            generateButton.disabled = false;
+            checkInputs(); 
+
+            if (imagesGenerated === 0) {
+                resultsGrid.innerHTML = '';
+                resultsGrid.appendChild(initialPrompt);
+                initialPrompt.classList.remove('hidden');
+            }
+        }
+
+
+        /**
+         * Appends a generated image to the results grid.
+         * @param {string} imageUrl - Base64 image URL.
+         * @param {number} index - Variation index.
+         */
+        function appendImageToResults(imageUrl, index) {
+            const resultsGrid = document.getElementById('resultsGrid');
+            
+            const card = document.createElement('div');
+            card.className = 'bg-white rounded-xl shadow-lg border border-gray-200 overflow-hidden flex flex-col';
+            
+            const img = document.createElement('img');
+            img.className = 'w-full h-auto object-cover aspect-square';
+            img.src = imageUrl;
+            img.alt = `Styled variation ${index}`;
+            
+            const footer = document.createElement('div');
+            footer.className = 'p-3 flex justify-between items-center bg-gray-50';
+            
+            const caption = document.createElement('span');
+            caption.className = 'text-sm font-medium text-gray-700';
+            caption.textContent = `Variation #${index}`;
+            
+            const saveBtn = document.createElement('button');
+            saveBtn.className = 'bg-blue-500 hover:bg-blue-600 text-white text-xs font-bold py-1 px-3 rounded-lg transition';
+            saveBtn.textContent = 'Save';
+            saveBtn.onclick = () => saveSingleImage(imageUrl, index);
+
+            footer.appendChild(caption);
+            footer.appendChild(saveBtn);
+            card.appendChild(img);
+            card.appendChild(footer);
+            resultsGrid.appendChild(card);
+        }
+
+        /**
+         * Saves a single image.
+         * @param {string} imageUrl - Image URL.
+         * @param {number} index - Variation index for filename.
+         */
+        function saveSingleImage(imageUrl, index) {
+            const link = document.createElement('a');
+            link.href = imageUrl;
+            link.download = `regenerated_image_var_${index}.png`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            showStatus(`Variation #${index} saved!`, 'success');
+        }
+
+        // Initialization
+        setupCanvas();
+        showInputMethod('upload');
+    </script>
+
+</body>
+</html>
